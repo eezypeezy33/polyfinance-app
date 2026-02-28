@@ -8,7 +8,7 @@
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0a0a0f;
@@ -76,7 +76,7 @@
   }
 
   .logo h1 {
-    font-family: 'Playfair Display', serif;
+    font-family: 'DM Sans', sans-serif;
     font-size: 24px;
     font-weight: 700;
     letter-spacing: -0.5px;
@@ -171,7 +171,7 @@
   }
 
   .streak-num {
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
     font-size: 28px;
     font-weight: 700;
     color: var(--accent);
@@ -200,7 +200,7 @@
   }
 
   .page-title {
-    font-family: 'Playfair Display', serif;
+    font-family: 'DM Sans', sans-serif;
     font-size: 36px;
     font-weight: 700;
     letter-spacing: -0.8px;
@@ -339,7 +339,7 @@
   .flashcard-back { background: linear-gradient(135deg, var(--accent-glow) 0%, rgba(201,169,98,0.08) 100%); transform: rotateY(180deg); }
 
   .flashcard-category {
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
     font-size: 11px;
     color: var(--accent);
     text-transform: uppercase;
@@ -348,7 +348,7 @@
   }
 
   .flashcard-text {
-    font-family: 'Playfair Display', serif;
+    font-family: 'DM Sans', sans-serif;
     font-size: 28px;
     font-weight: 600;
     margin-bottom: 8px;
@@ -356,7 +356,7 @@
   }
 
   .flashcard-pronunciation {
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
     font-size: 13px;
     color: var(--text-secondary);
     font-style: italic;
@@ -432,7 +432,7 @@
   .stat-box:hover { border-color: var(--accent); }
 
   .stat-num {
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
     font-size: 32px;
     font-weight: 700;
     color: var(--accent);
@@ -500,14 +500,14 @@
   .script-en { color: var(--text-secondary); font-size: 13px; }
 
   .script-target {
-    font-family: 'Playfair Display', serif;
+    font-family: 'DM Sans', sans-serif;
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.3px;
   }
 
   .script-pron {
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
     font-size: 11px;
     color: var(--text-muted);
     font-style: italic;
@@ -585,7 +585,7 @@
     font-weight: 600;
     color: var(--accent);
     padding-top: 2px;
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
   }
 
   .routine-desc { font-size: 14px; font-weight: 500; }
@@ -653,7 +653,7 @@
   }
 
   .mobile-header h1 {
-    font-family: 'Playfair Display', serif;
+    font-family: 'DM Sans', sans-serif;
     font-size: 18px;
     font-weight: 700;
     letter-spacing: -0.3px;
@@ -667,7 +667,7 @@
     display: inline-block;
     padding: 2px 6px;
     font-size: 11px;
-    font-family: 'JetBrains Mono';
+    font-family: 'DM Sans', sans-serif;
     background: var(--surface-hover);
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -3551,6 +3551,165 @@ window.importSync = function() {
 const SCOPES = 'https://www.googleapis.com/auth/calendar.readonly';
 let tokenClient = null;
 let gapiInited = false;
+
+function gapiLoaded() {
+  gapi.load('client', async () => {
+    await gapi.client.init({ discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'] });
+    gapiInited = true;
+  });
+}
+
+function gisLoaded() {
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: '',
+    scope: SCOPES,
+    callback: (tokenResponse) => {
+      if (tokenResponse.access_token) {
+        state.calConnected = true;
+        fetchCalendarEvents();
+      }
+    },
+  });
+}
+
+window.connectCalendar = function() {
+  if (!tokenClient) {
+    alert('Google API not loaded yet. Please check your Client ID in Settings.');
+    return;
+  }
+  tokenClient.requestAccessToken({ prompt: 'consent' });
+};
+
+async function fetchCalendarEvents() {
+  try {
+    const now = new Date();
+    const endOfWeek = new Date(now);
+    endOfWeek.setDate(now.getDate() + 7);
+    const response = await gapi.client.calendar.events.list({
+      calendarId: 'primary',
+      timeMin: now.toISOString(),
+      timeMax: endOfWeek.toISOString(),
+      showDeleted: false,
+      singleEvents: true,
+      orderBy: 'startTime',
+    });
+    state.calEvents = response.result.items || [];
+    state.calLastFetched = new Date();
+    state.calRecommendations = generateStudyRecommendations(state.calEvents);
+    render();
+  } catch (err) {
+    console.error('Calendar fetch error:', err);
+  }
+}
+
+function generateStudyRecommendations(events) {
+  const gaps = [];
+  const now = new Date();
+  const dayEnd = new Date(now);
+  dayEnd.setHours(22, 0, 0, 0);
+  const dayStart = new Date(now);
+  dayStart.setHours(7, 0, 0, 0);
+
+  const todayEvents = events.filter(e => {
+    const start = new Date(e.start.dateTime || e.start.date);
+    return start.toDateString() === now.toDateString() && e.start.dateTime;
+  }).sort((a, b) => new Date(a.start.dateTime) - new Date(b.start.dateTime));
+
+  let cursor = now > dayStart ? now : dayStart;
+  for (const event of todayEvents) {
+    const eventStart = new Date(event.start.dateTime);
+    const eventEnd = new Date(event.end.dateTime);
+    if (eventStart > cursor) {
+      const gapMinutes = Math.round((eventStart - cursor) / 60000);
+      if (gapMinutes >= 25) {
+        const hour = cursor.getHours();
+        let activity = 'Flashcard review';
+        if (hour >= 12 && hour < 17) activity = 'Script practice';
+        if (hour >= 17) activity = 'Quiz / Passive listening';
+        gaps.push({ start: new Date(cursor), end: eventStart, minutes: gapMinutes, activity });
+      }
+    }
+    cursor = eventEnd > cursor ? eventEnd : cursor;
+  }
+  if (cursor < dayEnd) {
+    const gapMinutes = Math.round((dayEnd - cursor) / 60000);
+    if (gapMinutes >= 25) {
+      const hour = cursor.getHours();
+      let activity = 'Flashcard review';
+      if (hour >= 12 && hour < 17) activity = 'Script practice';
+      if (hour >= 17) activity = 'Quiz / Passive listening';
+      gaps.push({ start: new Date(cursor), end: dayEnd, minutes: gapMinutes, activity });
+    }
+  }
+  return gaps;
+}
+
+function renderCalendar() {
+  var connected = state.calConnected;
+  var recs = state.calRecommendations || [];
+  var evts = state.calEvents || [];
+  var fmt = function(d) { return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+
+  if (!connected) {
+    var html = '<div class="page-title">Smart Study Planner</div>';
+    html += '<div class="page-subtitle">Connect Google Calendar to find optimal study windows</div>';
+    html += '<div class="card" style="text-align:center;padding:48px">';
+    html += '<div style="font-size:48px;margin-bottom:16px">&#x1F4C6;</div>';
+    html += '<h3 style="margin-bottom:8px">Connect Your Calendar</h3>';
+    html += '<p style="color:var(--text-secondary);margin-bottom:24px;max-width:400px;margin-left:auto;margin-right:auto">';
+    html += 'Link your Google Calendar to automatically find free time slots and get personalized study recommendations based on your daily schedule.';
+    html += '</p>';
+    html += '<button class="btn btn-primary" onclick="connectCalendar()">Connect Google Calendar</button>';
+    html += '<p style="font-size:11px;color:var(--text-muted);margin-top:12px">Read-only access &bull; We never modify your calendar</p>';
+    html += '</div>';
+    html += '<div class="card">';
+    html += '<div class="card-title">&#x1F4A1; How this works</div>';
+    html += '<div style="font-size:13px;line-height:1.7;color:var(--text-secondary)">';
+    html += '<p>The app reads your Google Calendar (read-only), finds gaps of 25+ minutes between 7am\u201310pm, then assigns study types to the best time of day: <strong>morning</strong> for flashcard review (peak memory retention), <strong>midday</strong> for active script practice, and <strong>evening</strong> for quizzes or passive immersion listening.</p>';
+    html += '</div></div>';
+    return html;
+  }
+
+  var h = '<div class="page-title">Smart Study Planner</div>';
+  h += '<div class="page-subtitle">&#x2705; Calendar connected';
+  if (state.calLastFetched) h += ' &bull; Last synced: ' + state.calLastFetched.toLocaleTimeString();
+  h += ' <button class="btn btn-sm" style="margin-left:12px" onclick="fetchCalendarEvents()">Refresh</button>';
+  h += '</div>';
+
+  if (recs.length > 0) {
+    h += '<div class="card"><div class="card-title">&#x1F3AF; Today\'s Study Windows</div>';
+    recs.forEach(function(r) {
+      h += '<div class="routine-step">';
+      h += '<div class="routine-time">' + fmt(r.start) + '</div>';
+      h += '<div><div class="routine-desc">' + r.activity + '</div>';
+      h += '<div class="routine-detail">' + r.minutes + ' min free &bull; until ' + fmt(r.end) + '</div>';
+      h += '</div></div>';
+    });
+    h += '</div>';
+  } else {
+    h += '<div class="card" style="text-align:center;padding:32px"><p>No study windows found for today. Check back tomorrow!</p></div>';
+  }
+
+  h += '<div class="card"><div class="card-title">&#x1F4C5; Upcoming Events (Next 7 Days)</div>';
+  if (evts.length > 0) {
+    evts.slice(0, 15).forEach(function(e) {
+      var start = new Date(e.start.dateTime || e.start.date);
+      var isAllDay = !e.start.dateTime;
+      h += '<div class="routine-step">';
+      h += '<div class="routine-time">' + (isAllDay ? 'All day' : fmt(start)) + '</div>';
+      h += '<div><div class="routine-desc">' + (e.summary || '(No title)') + '</div>';
+      h += '<div class="routine-detail">' + start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + '</div>';
+      h += '</div></div>';
+    });
+  } else {
+    h += '<p style="color:var(--text-secondary)">No upcoming events found.</p>';
+  }
+  h += '</div>';
+  return h;
+}
+
+// --- Anki-style Keyboard Shortcuts ---
+(function() {
   function getCurrentCardContext() {
     const isFlashcard = state.page === 'flashcards';
     const isSession = state.sessionActive;
